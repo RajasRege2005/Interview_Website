@@ -1,84 +1,88 @@
-import { Github, Twitter, Linkedin } from "lucide-react"
-
-const footerLinks = [
-  {
-    heading: "Product",
-    links: ["Mock Interviews", "Coding Practice", "Performance Reports", "Pricing"],
-  },
-  {
-    heading: "Resources",
-    links: ["Interview Tips", "Question Bank", "Success Stories", "Blog"],
-  },
-  {
-    heading: "Company",
-    links: ["About", "Contact", "Help Center", "Careers"],
-  },
-  {
-    heading: "Legal",
-    links: ["Privacy", "Terms", "Security", "DPDP Compliance"],
-  },
-]
+import Link from "next/link";
+import { Github, Twitter, Linkedin, Code2, BrainCircuit } from "lucide-react";
 
 export function Footer() {
   return (
-    <footer className="relative border-t border-border bg-card/30">
-      <div className="mx-auto max-w-7xl px-6 py-16">
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-8">
-          <div className="col-span-2 md:col-span-1">
-            <div className="flex items-center gap-2 mb-4">
-              <div className="flex items-center justify-center h-8 w-8 rounded-lg bg-primary/10 border border-primary/20">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" className="text-primary">
-                  <path d="M12 2L2 7L12 12L22 7L12 2Z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"/>
-                  <path d="M2 17L12 22L22 17" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"/>
-                  <path d="M2 12L12 17L22 12" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"/>
-                </svg>
+    <footer className="border-t border-border/60 bg-card/40 mt-auto">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 py-12">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
+          <div className="md:col-span-2 space-y-3">
+            <div className="flex items-center gap-2">
+              <div className="flex items-center justify-center h-8 w-8 rounded-lg bg-primary/10 border border-primary/20 text-primary">
+                <Code2 className="w-4 h-4" />
               </div>
-              <span className="text-sm font-semibold text-foreground">
-                Rehearse <span className="text-primary font-mono">AI</span>
+              <span className="text-base font-bold text-foreground">
+                Rehearse<span className="text-primary font-mono">AI</span>
               </span>
             </div>
-            <p className="text-sm text-muted-foreground leading-relaxed mb-6">
-              The meritocracy engine for hackathons.
+            <p className="text-xs text-muted-foreground leading-relaxed max-w-sm">
+              All-in-one interview preparation platform with live coding technical tests, AI speech and attention tracking, and comprehensive performance reports.
             </p>
-            <div className="flex items-center gap-3">
-              {[Github, Twitter, Linkedin].map((Icon, i) => (
-                <a
-                  key={i}
-                  href="#"
-                  className="flex items-center justify-center h-9 w-9 rounded-lg border border-border bg-secondary hover:border-primary/30 hover:bg-primary/5 transition-all"
-                  aria-label="Social link"
-                >
-                  <Icon className="h-4 w-4 text-muted-foreground" />
-                </a>
-              ))}
-            </div>
           </div>
 
-          {footerLinks.map((group) => (
-            <div key={group.heading}>
-              <h4 className="text-sm font-semibold text-foreground mb-4">{group.heading}</h4>
-              <ul className="flex flex-col gap-3">
-                {group.links.map((link) => (
-                  <li key={link}>
-                    <a
-                      href="#"
-                      className="text-sm text-muted-foreground hover:text-foreground transition-colors"
-                    >
-                      {link}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
+          <div className="space-y-3 text-xs">
+            <h4 className="font-semibold text-foreground uppercase tracking-wider text-[11px]">Features</h4>
+            <ul className="space-y-2 text-muted-foreground">
+              <li>
+                <Link href="/interview/coding" className="hover:text-primary transition-colors">
+                  Timed Live Coding
+                </Link>
+              </li>
+              <li>
+                <Link href="/interview" className="hover:text-primary transition-colors">
+                  Behavioral Mock Interviews
+                </Link>
+              </li>
+              <li>
+                <Link href="/coding" className="hover:text-primary transition-colors">
+                  Problem Challenges
+                </Link>
+              </li>
+              <li>
+                <Link href="/reports" className="hover:text-primary transition-colors">
+                  Performance Reports
+                </Link>
+              </li>
+            </ul>
+          </div>
+
+          <div className="space-y-3 text-xs">
+            <h4 className="font-semibold text-foreground uppercase tracking-wider text-[11px]">Navigation</h4>
+            <ul className="space-y-2 text-muted-foreground">
+              <li>
+                <Link href="/dashboard" className="hover:text-primary transition-colors">
+                  Dashboard
+                </Link>
+              </li>
+              <li>
+                <Link href="/profile" className="hover:text-primary transition-colors">
+                  Profile Settings
+                </Link>
+              </li>
+              <li>
+                <Link href="/interview" className="hover:text-primary transition-colors">
+                  Start Practice
+                </Link>
+              </li>
+            </ul>
+          </div>
         </div>
 
-        <div className="mt-16 pt-8 border-t border-border flex flex-col md:flex-row items-center justify-between gap-4">
-          <span className="text-xs text-muted-foreground">
-            {"2026 RehearseAI. All rights reserved."}
-          </span>
+        <div className="mt-10 pt-6 border-t border-border/40 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-muted-foreground">
+          <span>&copy; {new Date().getFullYear()} RehearseAI. Built for technical and behavioral interview success.</span>
+          <div className="flex items-center gap-4">
+            <Link href="/interview" className="hover:text-foreground transition-colors">
+              Interviews
+            </Link>
+            <Link href="/coding" className="hover:text-foreground transition-colors">
+              Challenges
+            </Link>
+            <Link href="/reports" className="hover:text-foreground transition-colors">
+              Reports
+            </Link>
+          </div>
         </div>
       </div>
     </footer>
-  )
+  );
 }

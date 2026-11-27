@@ -168,7 +168,7 @@ export default function DashboardChart({
                 <ChartTooltip
                   content={
                     <ChartTooltipContent
-                      formatter={(value) => [`${value}%`, 'Interview score']}
+                      formatter={(value: any) => [`${value}%`, 'Interview score']}
                     />
                   }
                 />
@@ -289,7 +289,7 @@ export default function DashboardChart({
                     ))}
                   </Pie>
                   <ChartTooltip
-                    content={<ChartTooltipContent nameKey="name" formatter={(value, name) => [`${value}%`, String(name)]} />}
+                    content={<ChartTooltipContent nameKey="name" formatter={(value: any, name: any) => [`${value}%`, String(name)]} />}
                   />
                 </PieChart>
               </ChartContainer>

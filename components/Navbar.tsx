@@ -26,6 +26,7 @@ export default function Navbar() {
 
   useEffect(() => {
     router.prefetch('/interview')
+    router.prefetch('/interview/coding')
     router.prefetch('/reports')
     router.prefetch('/profile')
     router.prefetch('/coding')
