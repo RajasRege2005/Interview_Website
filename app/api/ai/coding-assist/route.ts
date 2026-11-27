@@ -1,18 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import OpenAI from 'openai';
+import { stripPreamble } from '@/lib/aiUtils';
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    const body = await request.json().catch(() => ({}));
     const {
-      action, // 'explain_problem' | 'debug_error' | 'hint'
+      action = 'debug_error',
       problemTitle = 'Algorithmic Challenge',
       problemDescription = '',
       code = '',
       language = 'javascript',
       errorMessage,
       testCase
-    } = body;
+    } = body || {};
 
     // Number candidate's code line-by-line so LLM can cite exact line numbers
     const lines = code.split('\n');
@@ -173,10 +174,12 @@ export async function POST(request: NextRequest) {
       activeProvider = 'Built-in Code Inspector';
     }
 
+    const cleanedResponse = stripPreamble(aiResponse);
+
     return NextResponse.json({
       success: true,
       provider: activeProvider,
-      response: aiResponse,
+      response: cleanedResponse,
       apiNotice: apiError ? `(Fallback notice: ${apiError})` : undefined
     });
   } catch (error: any) {

@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
 import CodeEditor from '@/components/CodeEditor';
+import AiFeedbackView from '@/components/AiFeedbackView';
 import {
   CURATED_CODING_PROBLEMS,
   CodingProblem,
@@ -239,10 +240,16 @@ function LiveCodingInterviewContent() {
 
       if (res.ok) {
         const data = await res.json();
-        setAiResponse(data.response);
+        setAiResponse(data.response || 'No feedback generated.');
         if (data.provider) setAiProvider(data.provider);
       } else {
-        setAiResponse('Unable to reach AI mentor. Please try again.');
+        const errJson = await res.json().catch(() => null);
+        console.error('AI mentor request failed:', errJson);
+        setAiResponse(
+          errJson?.error
+            ? `Unable to reach AI mentor: ${errJson.error}`
+            : 'Unable to reach AI mentor. Please try again.'
+        );
       }
     } catch (err: any) {
       setAiResponse('Mentor request error: ' + err.message);
@@ -857,9 +864,7 @@ function LiveCodingInterviewContent() {
                       <span>{copiedAi ? 'Copied' : 'Copy'}</span>
                     </button>
                   </div>
-                  <div className="whitespace-pre-wrap leading-relaxed text-foreground/90 font-sans">
-                    {aiResponse || 'Select an action above to get guidance from your AI mentor.'}
-                  </div>
+                  <AiFeedbackView content={aiResponse} />
                 </div>
               )}
             </div>
