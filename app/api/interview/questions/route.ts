@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-export const DYNAMIC_QUESTION_BANK = {
+const DYNAMIC_QUESTION_BANK = {
   behavioral: [
     "Tell me about a time when you had to balance competing priorities under an aggressive deadline. What was your trade-off strategy?",
     "Describe a situation where a project you led or contributed to failed or suffered an outage. What happened, and what was your postmortem action?",
