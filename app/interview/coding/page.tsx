@@ -11,7 +11,11 @@ import {
   CodingProblem,
   executeCodeInBrowser,
   TestSuiteResult,
-  TestCase
+  TestCase,
+  SupportedLanguage,
+  getRandomProblem,
+  getDifficultyFromTimestamp,
+  markQuestionSolved
 } from '@/lib/codingTestEngine';
 import {
   Play,
@@ -28,7 +32,11 @@ import {
   Check,
   ChevronRight,
   Pause,
-  ExternalLink
+  ExternalLink,
+  Bot,
+  Shuffle,
+  Copy,
+  X
 } from 'lucide-react';
 
 function LiveCodingInterviewContent() {
@@ -36,30 +44,33 @@ function LiveCodingInterviewContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const problemSlugParam = searchParams.get('slug') || searchParams.get('problem') || 'two-sum';
+  const isRandom = searchParams.get('random') === 'true';
+  const problemSlugParam = searchParams.get('slug') || searchParams.get('problem') || (isRandom ? 'random' : 'two-sum');
   const durationParam = parseInt(searchParams.get('duration') || '30', 10);
 
   // Selected Problem
   const [problem, setProblem] = useState<CodingProblem>(() => {
+    if (isRandom || problemSlugParam === 'random') {
+      return getRandomProblem();
+    }
     const found = CURATED_CODING_PROBLEMS.find(p => p.titleSlug === problemSlugParam);
     return found || CURATED_CODING_PROBLEMS[0];
   });
 
-  // Language state
-  const [language, setLanguage] = useState<'javascript' | 'typescript' | 'python'>('javascript');
+  // Language state (Supports JavaScript, TypeScript, Python, C++, Java)
+  const [language, setLanguage] = useState<SupportedLanguage>('javascript');
   const [code, setCode] = useState<string>(problem.starterCode.javascript);
 
   // Timer state (seconds)
   const totalDurationSeconds = durationParam * 60;
   const [timeLeft, setTimeLeft] = useState(totalDurationSeconds);
   const [isTimerPaused, setIsTimerPaused] = useState(false);
-  const [hasStarted, setHasStarted] = useState(true);
 
   // Left panel tab: 'problem' | 'hints' | 'custom'
   const [leftTab, setLeftTab] = useState<'problem' | 'hints' | 'custom'>('problem');
   const [revealedHints, setRevealedHints] = useState<number[]>([]);
 
-  // Right panel bottom tab: 'tests' | 'console' | 'instructions'
+  // Right panel bottom tab: 'tests' | 'console'
   const [consoleTab, setConsoleTab] = useState<'tests' | 'console'>('tests');
 
   // Test execution state
@@ -68,6 +79,14 @@ function LiveCodingInterviewContent() {
   const [testSuiteResult, setTestSuiteResult] = useState<TestSuiteResult | null>(null);
   const [customInput, setCustomInput] = useState('');
   const [submissionComplete, setSubmissionComplete] = useState<any>(null);
+
+  // Grok AI Mentor Assistant State
+  const [aiAssistantOpen, setAiAssistantOpen] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiResponse, setAiResponse] = useState<string>('');
+  const [aiProvider, setAiProvider] = useState<string>('Grok (xAI)');
+  const [activeAction, setActiveAction] = useState<'explain_problem' | 'debug_error' | 'hint'>('debug_error');
+  const [copiedAi, setCopiedAi] = useState(false);
 
   // Redirect unauthenticated user
   useEffect(() => {
@@ -78,12 +97,19 @@ function LiveCodingInterviewContent() {
 
   // Load problem details if not in curated list
   useEffect(() => {
+    if (isRandom || problemSlugParam === 'random') {
+      const dynamicProb = getRandomProblem();
+      setProblem(dynamicProb);
+      setCode(dynamicProb.starterCode[language]);
+      return;
+    }
+
     const curated = CURATED_CODING_PROBLEMS.find(p => p.titleSlug === problemSlugParam);
     if (curated) {
       setProblem(curated);
       setCode(curated.starterCode[language]);
     } else {
-      // Fetch from Supabase
+      // Fetch from Supabase or Leetcode API
       const fetchCustom = async () => {
         try {
           const { data } = await supabase
@@ -99,7 +125,7 @@ function LiveCodingInterviewContent() {
               titleSlug: data.title_slug,
               difficulty: data.difficulty || 'Medium',
               category: 'Algorithms',
-              description: data.content?.replace(/<[^>]+>/g, ' ').slice(0, 300) || 'Solve the given technical challenge.',
+              description: data.content?.replace(/<[^>]+>/g, ' ').slice(0, 400) || 'Solve the given technical challenge.',
               examples: [
                 { input: 'Sample Input', output: 'Sample Output' }
               ],
@@ -108,7 +134,9 @@ function LiveCodingInterviewContent() {
               starterCode: {
                 javascript: `function solution(input) {\n  // Implement your algorithm\n  return input;\n}`,
                 typescript: `function solution(input: any): any {\n  // Implement your algorithm\n  return input;\n}`,
-                python: `def solution(input):\n    # Implement your algorithm\n    return input`
+                python: `class Solution:\n    def solution(self, input_val):\n        # Implement your algorithm\n        return input_val`,
+                cpp: `#include <vector>\nusing namespace std;\n\nclass Solution {\npublic:\n    int solution(int input_val) {\n        return input_val;\n    }\n};`,
+                java: `class Solution {\n    public int solution(int input_val) {\n        return input_val;\n    }\n}`
               },
               functionName: 'solution',
               testCases: [
@@ -124,10 +152,10 @@ function LiveCodingInterviewContent() {
       };
       fetchCustom();
     }
-  }, [problemSlugParam]);
+  }, [problemSlugParam, isRandom]);
 
   // Handle language switch
-  const handleLanguageChange = (newLang: 'javascript' | 'typescript' | 'python') => {
+  const handleLanguageChange = (newLang: SupportedLanguage) => {
     setLanguage(newLang);
     setCode(problem.starterCode[newLang]);
     setTestSuiteResult(null);
@@ -158,7 +186,7 @@ function LiveCodingInterviewContent() {
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
-  const isTimeCritical = timeLeft < 300; // less than 5 mins
+  const isTimeCritical = timeLeft < 300;
 
   // Run Code against visible test cases
   const handleRunCode = async () => {
@@ -190,6 +218,49 @@ function LiveCodingInterviewContent() {
     }
   };
 
+  // Grok LLM Assistant
+  const handleAskGrok = async (action: 'explain_problem' | 'debug_error' | 'hint') => {
+    setActiveAction(action);
+    setAiLoading(true);
+    setAiAssistantOpen(true);
+    try {
+      const res = await fetch('/api/ai/coding-assist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action,
+          problemTitle: problem.title,
+          problemDescription: problem.description,
+          code,
+          language,
+          errorMessage: testSuiteResult?.results?.find(r => !r.passed)?.error || testSuiteResult?.results?.find(r => !r.passed)?.actualOutput
+        })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        setAiResponse(data.response);
+        if (data.provider) setAiProvider(data.provider);
+      } else {
+        setAiResponse('Unable to reach AI mentor. Please try again.');
+      }
+    } catch (err: any) {
+      setAiResponse('Mentor request error: ' + err.message);
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleCopyAiResponse = async () => {
+    try {
+      await navigator.clipboard.writeText(aiResponse);
+      setCopiedAi(true);
+      setTimeout(() => setCopiedAi(false), 2000);
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
   // Submit Solution for Final Interview Assessment
   const handleSubmitSolution = async (isTimeout = false) => {
     if (!user) return;
@@ -203,12 +274,10 @@ function LiveCodingInterviewContent() {
       const timeSpentSeconds = totalDurationSeconds - timeLeft;
       const timeSpentMinutes = Math.max(1, Math.round(timeSpentSeconds / 60));
 
-      // Calculate Scores
-      const testAccuracy = res.score; // 0 to 100
-      // Time bonus: earlier completion with passing tests rewards higher confidence
+      const testAccuracy = res.score;
       const timeEfficiency = Math.min(100, Math.round(100 - (timeSpentSeconds / totalDurationSeconds) * 40));
       const codeQualityScore = code.trim().length > 30 ? 90 : 50;
-      
+
       const overallScore = Math.round(testAccuracy * 0.7 + timeEfficiency * 0.15 + codeQualityScore * 0.15);
 
       const feedbackSummary = `Technical Live Coding Assessment completed for "${problem.title}". ` +
@@ -254,11 +323,24 @@ function LiveCodingInterviewContent() {
             session_id: sessionData.id,
             user_id: user.id,
             overall_score: overallScore,
-            speech_score: codeQualityScore, // Code structure & clean syntax
-            content_score: testAccuracy,     // Test accuracy
-            confidence_score: timeEfficiency, // Time management
+            speech_score: codeQualityScore,
+            content_score: testAccuracy,
+            confidence_score: timeEfficiency,
             feedback: feedbackSummary
           });
+      }
+
+      // 3. Mark in user_coding_progress if passing
+      if (res.allPassed) {
+        await markQuestionSolved(
+          supabase,
+          user.id,
+          problem.titleSlug,
+          problem.title,
+          code,
+          language,
+          problem.difficulty
+        );
       }
 
       setSubmissionComplete({
@@ -340,17 +422,28 @@ function LiveCodingInterviewContent() {
             </button>
           </div>
 
-          {/* Right: Language & Action Buttons */}
+          {/* Right: Language, Grok Mentor & Action Buttons */}
           <div className="flex items-center gap-2">
             <select
               value={language}
-              onChange={(e) => handleLanguageChange(e.target.value as any)}
+              onChange={(e) => handleLanguageChange(e.target.value as SupportedLanguage)}
               className="text-xs bg-secondary border border-border rounded-lg px-2.5 py-1.5 text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
             >
-              <option value="javascript">JavaScript (ES6)</option>
+              <option value="javascript">JavaScript</option>
               <option value="typescript">TypeScript</option>
               <option value="python">Python 3</option>
+              <option value="cpp">C++ (C++17)</option>
+              <option value="java">Java 17</option>
             </select>
+
+            <button
+              onClick={() => handleAskGrok('explain_problem')}
+              className="px-3 py-1.5 rounded-lg border border-border bg-secondary hover:bg-secondary/80 text-foreground text-xs font-medium flex items-center gap-1.5 transition-colors"
+              title="Get assistance from Grok"
+            >
+              <Bot className="w-3.5 h-3.5 text-primary" />
+              <span className="hidden sm:inline">Ask Grok</span>
+            </button>
 
             <button
               onClick={handleRunCode}
@@ -358,7 +451,7 @@ function LiveCodingInterviewContent() {
               className="px-3.5 py-1.5 rounded-lg border border-border bg-secondary hover:bg-secondary/80 text-foreground text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50"
             >
               <Play className="w-3.5 h-3.5 text-emerald-400 fill-emerald-400" />
-              <span>{isRunning ? 'Running...' : 'Run Code'}</span>
+              <span>{isRunning ? 'Running...' : 'Run'}</span>
             </button>
 
             <button
@@ -367,7 +460,7 @@ function LiveCodingInterviewContent() {
               className="px-4 py-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all disabled:opacity-50"
             >
               <Send className="w-3.5 h-3.5" />
-              <span>{isSubmitting ? 'Evaluating...' : 'Submit Test'}</span>
+              <span>{isSubmitting ? 'Evaluating...' : 'Submit'}</span>
             </button>
           </div>
         </div>
@@ -604,7 +697,7 @@ function LiveCodingInterviewContent() {
                   {!testSuiteResult ? (
                     <div className="h-full flex flex-col items-center justify-center text-center text-muted-foreground py-8">
                       <Play className="w-6 h-6 mb-2 text-muted-foreground/60" />
-                      <p className="text-xs">Click &quot;Run Code&quot; to test your solution against test cases.</p>
+                      <p className="text-xs">Click &quot;Run&quot; to test your solution against test cases.</p>
                     </div>
                   ) : (
                     <div className="space-y-3">
@@ -644,7 +737,7 @@ function LiveCodingInterviewContent() {
 
                           {!res.passed && (
                             <div className="mt-2 p-2 rounded bg-rose-950/30 border border-rose-900/40 text-rose-300 text-[11px]">
-                              <span className="text-[10px] uppercase font-bold block text-rose-400">Actual Output</span>
+                              <span className="text-[10px] uppercase font-bold block text-rose-400">Output / Error</span>
                               <span>{res.actualOutput || res.error}</span>
                             </div>
                           )}
@@ -659,7 +752,7 @@ function LiveCodingInterviewContent() {
                 <div className="space-y-2">
                   {!testSuiteResult || !testSuiteResult.results.some(r => r.logs && r.logs.length > 0) ? (
                     <div className="text-muted-foreground text-xs py-4 text-center">
-                      No console output recorded. Use <code className="text-primary">console.log(...)</code> in your code to debug.
+                      No console output recorded. Use print / log statements in your code to trace output.
                     </div>
                   ) : (
                     testSuiteResult.results.map((r, i) => (
@@ -681,6 +774,98 @@ function LiveCodingInterviewContent() {
           </div>
         </div>
       </div>
+
+      {/* Grok AI Mentor Assistant Modal */}
+      {aiAssistantOpen && (
+        <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b border-border/60 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
+                  <Bot className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-foreground text-sm flex items-center gap-2">
+                    <span>AI Code Mentor</span>
+                    <span className="text-[11px] font-normal text-primary px-2 py-0.5 rounded-full bg-primary/10 border border-primary/20">
+                      {aiProvider}
+                    </span>
+                  </h3>
+                  <p className="text-[11px] text-muted-foreground">Line-by-line inspection & real-time guidance</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setAiAssistantOpen(false)}
+                className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Quick Action Selector */}
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                onClick={() => handleAskGrok('explain_problem')}
+                className={`py-2 px-3 text-xs font-medium rounded-xl border transition-all ${
+                  activeAction === 'explain_problem'
+                    ? 'bg-primary text-primary-foreground border-primary font-semibold'
+                    : 'bg-secondary text-muted-foreground hover:text-foreground border-border'
+                }`}
+              >
+                💡 Explain Problem
+              </button>
+              <button
+                onClick={() => handleAskGrok('debug_error')}
+                className={`py-2 px-3 text-xs font-medium rounded-xl border transition-all ${
+                  activeAction === 'debug_error'
+                    ? 'bg-primary text-primary-foreground border-primary font-semibold'
+                    : 'bg-secondary text-muted-foreground hover:text-foreground border-border'
+                }`}
+              >
+                🛠️ Debug Line-by-Line
+              </button>
+              <button
+                onClick={() => handleAskGrok('hint')}
+                className={`py-2 px-3 text-xs font-medium rounded-xl border transition-all ${
+                  activeAction === 'hint'
+                    ? 'bg-primary text-primary-foreground border-primary font-semibold'
+                    : 'bg-secondary text-muted-foreground hover:text-foreground border-border'
+                }`}
+              >
+                🚀 Algorithmic Hint
+              </button>
+            </div>
+
+            {/* AI Response Display */}
+            <div className="relative p-5 bg-secondary/30 border border-border rounded-2xl text-xs font-sans leading-relaxed text-foreground max-h-96 overflow-y-auto">
+              {aiLoading ? (
+                <div className="py-12 text-center text-muted-foreground flex flex-col items-center gap-3">
+                  <Sparkles className="w-6 h-6 text-primary animate-spin" />
+                  <span className="font-medium text-xs">Analyzing your code lines with {aiProvider}...</span>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between border-b border-border/40 pb-2">
+                    <span className="text-[11px] font-mono text-muted-foreground uppercase tracking-wider font-semibold">
+                      Live Feedback
+                    </span>
+                    <button
+                      onClick={handleCopyAiResponse}
+                      className="text-[11px] text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors"
+                    >
+                      {copiedAi ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                      <span>{copiedAi ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  </div>
+                  <div className="whitespace-pre-wrap leading-relaxed text-foreground/90 font-sans">
+                    {aiResponse || 'Select an action above to get guidance from your AI mentor.'}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Submission Success & Assessment Report Modal */}
       {submissionComplete && (

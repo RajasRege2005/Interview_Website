@@ -5,13 +5,14 @@ import Link from 'next/link';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { CheckCircle2, Circle, ArrowRight, Play, Search, Code2, Sparkles } from 'lucide-react';
-import { CURATED_CODING_PROBLEMS } from '@/lib/codingTestEngine';
+import { CheckCircle2, Circle, ArrowRight, Play, Search, Code2, Sparkles, Shuffle } from 'lucide-react';
+import { CURATED_CODING_PROBLEMS, getRandomProblem, getDifficultyFromTimestamp } from '@/lib/codingTestEngine';
 
 export default function CodingPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const [questions, setQuestions] = useState<any[]>([]);
+  const [userSolvedSet, setUserSolvedSet] = useState<Set<string>>(new Set());
   const [loadingQuestions, setLoadingQuestions] = useState(true);
   const [filterDifficulty, setFilterDifficulty] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -25,24 +26,63 @@ export default function CodingPage() {
     }
   }, [loading, user, router]);
 
-  const toggleDone = async (questionId: number, currentDone: boolean) => {
-    const currentStatus = Boolean(currentDone);
-    const newDoneState = !currentStatus;
+  // Load user progress
+  const fetchUserProgress = async (userId: string) => {
+    try {
+      const { data, error } = await supabase
+        .from('user_coding_progress')
+        .select('question_id, done')
+        .eq('user_id', userId);
 
-    const updateState = (prev: any[]) =>
-      prev.map((q) => (q.id === questionId ? { ...q, done: newDoneState } : q));
-    setQuestions(updateState);
+      if (!error && data) {
+        const solved = new Set(data.filter((p: any) => p.done).map((p: any) => String(p.question_id)));
+        setUserSolvedSet(solved);
+      }
+    } catch (e) {
+      console.warn('User progress table lookup:', e);
+    }
+  };
 
-    const { error } = await supabase
-      .from('coding_questions')
-      .update({ done: newDoneState })
-      .eq('id', questionId);
+  const toggleDone = async (questionId: number | string, currentDone: boolean) => {
+    const qIdStr = String(questionId);
+    const newDoneState = !currentDone;
 
-    if (error) {
-      console.error('Error updating done status:', error);
-      const revertState = (prev: any[]) =>
-        prev.map((q) => (q.id === questionId ? { ...q, done: currentStatus } : q));
-      setQuestions(revertState);
+    // Optimistically update set
+    setUserSolvedSet((prev) => {
+      const next = new Set(prev);
+      if (newDoneState) {
+        next.add(qIdStr);
+      } else {
+        next.delete(qIdStr);
+      }
+      return next;
+    });
+
+    if (user) {
+      try {
+        const targetQ = questions.find((q) => String(q.id) === qIdStr);
+        const numericQId = parseInt(qIdStr, 10);
+        if (newDoneState) {
+          await supabase.from('user_coding_progress').upsert(
+            {
+              user_id: user.id,
+              question_id: isNaN(numericQId) ? 1 : numericQId,
+              title_slug: targetQ?.title_slug || '',
+              done: true,
+              updated_at: new Date().toISOString()
+            },
+            { onConflict: 'user_id,question_id' }
+          );
+        } else {
+          await supabase
+            .from('user_coding_progress')
+            .delete()
+            .eq('user_id', user.id)
+            .eq('question_id', isNaN(numericQId) ? 1 : numericQId);
+        }
+      } catch (err) {
+        console.warn('Progress sync error:', err);
+      }
     }
   };
 
@@ -50,38 +90,58 @@ export default function CodingPage() {
     const fetchQuestions = async () => {
       setLoadingQuestions(true);
       setFetchError(null);
-      const { data, error } = await supabase
-        .from('coding_questions')
-        .select('id, frontend_id, title, title_slug, difficulty, topic_tags, done')
-        .order('id', { ascending: true });
 
-      if (error) {
-        console.error('Error fetching questions:', error);
-        setFetchError(error.message);
-        // Fallback to curated problems if offline
-        const fallback = CURATED_CODING_PROBLEMS.map((p, idx) => ({
-          id: idx + 1,
-          frontend_id: String(idx + 1),
-          title: p.title,
-          title_slug: p.titleSlug,
-          difficulty: p.difficulty,
-          topic_tags: [p.category],
-          done: false,
-        }));
-        setQuestions(fallback);
-      } else if (data) {
-        const sortedData = data.sort((a, b) => {
-          const idA = parseInt(a.frontend_id) || a.id;
-          const idB = parseInt(b.frontend_id) || b.id;
-          return idA - idB;
-        });
-        setQuestions(sortedData);
+      try {
+        const { data, error } = await supabase
+          .from('coding_questions')
+          .select('id, frontend_id, title, title_slug, difficulty, topic_tags')
+          .order('id', { ascending: true });
+
+        if (error) {
+          console.error('Error fetching questions:', error);
+          setFetchError(error.message);
+          // Fallback to curated problems
+          const fallback = CURATED_CODING_PROBLEMS.map((p, idx) => ({
+            id: idx + 1,
+            frontend_id: String(idx + 1),
+            title: p.title,
+            title_slug: p.titleSlug,
+            difficulty: p.difficulty,
+            topic_tags: [p.category]
+          }));
+          setQuestions(fallback);
+        } else if (data && data.length > 0) {
+          const sortedData = data.sort((a, b) => {
+            const idA = parseInt(a.frontend_id) || a.id;
+            const idB = parseInt(b.frontend_id) || b.id;
+            return idA - idB;
+          });
+          setQuestions(sortedData);
+        } else {
+          // Fallback
+          setQuestions(
+            CURATED_CODING_PROBLEMS.map((p, idx) => ({
+              id: idx + 1,
+              frontend_id: String(idx + 1),
+              title: p.title,
+              title_slug: p.titleSlug,
+              difficulty: p.difficulty,
+              topic_tags: [p.category]
+            }))
+          );
+        }
+      } catch (err: any) {
+        setFetchError(err.message);
+      } finally {
+        setLoadingQuestions(false);
       }
-      setLoadingQuestions(false);
     };
 
     fetchQuestions();
-  }, []);
+    if (user) {
+      fetchUserProgress(user.id);
+    }
+  }, [user]);
 
   const filteredQuestions = useMemo(() => {
     return questions.filter((q) => {
@@ -97,6 +157,19 @@ export default function CodingPage() {
   const currentItems = filteredQuestions.slice(0, page * ITEMS_PER_PAGE);
   const hasMore = currentItems.length < filteredQuestions.length;
 
+  // Launch a dynamic random question based on timestamp difficulty
+  const handleRandomChallenge = () => {
+    const timestampDiff = getDifficultyFromTimestamp();
+    const matching = questions.filter(
+      (q) => q.difficulty?.toLowerCase() === timestampDiff.toLowerCase()
+    );
+    const chosenList = matching.length > 0 ? matching : questions;
+    const randomIndex = Math.floor(Math.random() * chosenList.length);
+    const chosen = chosenList[randomIndex] || CURATED_CODING_PROBLEMS[0];
+    const slug = chosen.title_slug || chosen.titleSlug || 'two-sum';
+    router.push(`/interview/coding?slug=${slug}&duration=30`);
+  };
+
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-8">
       {/* Banner: Timed Technical Coding Test */}
@@ -108,18 +181,28 @@ export default function CodingPage() {
               Live Interview Feature
             </span>
             <h2 className="text-2xl font-bold text-foreground">
-              Ready for a Timed Coding Interview?
+              Timed Technical Interview Assessment
             </h2>
             <p className="text-xs text-muted-foreground leading-relaxed">
-              Experience realistic interview pressure with countdown timers, multi-language IDE, and automated test cases. All results are saved directly to your performance reports.
+              Test your problem-solving under real interview timers. Multi-language IDE with automated test cases, and your evaluation is permanently saved in your performance reports.
             </p>
           </div>
-          <Link href="/interview/coding" className="flex-shrink-0">
-            <button className="px-5 py-3 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold flex items-center gap-2 shadow-sm transition-all">
-              <Play className="w-3.5 h-3.5 fill-current" />
-              Start 30-Min Live Test
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              onClick={handleRandomChallenge}
+              className="px-4 py-2.5 rounded-xl bg-secondary hover:bg-secondary/80 text-foreground border border-border text-xs font-semibold flex items-center gap-2 transition-colors shadow-sm"
+              title="Pick a random problem based on current interview timestamp"
+            >
+              <Shuffle className="w-3.5 h-3.5 text-primary" />
+              <span>Surprise Challenge</span>
             </button>
-          </Link>
+            <Link href="/interview/coding">
+              <button className="px-5 py-2.5 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold flex items-center gap-2 shadow-sm transition-all">
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Start Live Test</span>
+              </button>
+            </Link>
+          </div>
         </div>
       </div>
 
@@ -128,20 +211,20 @@ export default function CodingPage() {
         <div>
           <h1 className="text-2xl font-bold text-foreground">Coding Challenges</h1>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Practice algorithmic problems with instant feedback and interview testing
+            Select a problem to solve in the playground or launch as a timed interview
           </p>
         </div>
 
-        {/* Search & Difficulty Filter */}
+        {/* Search & Difficulty Filter with Fixed High-Contrast Legibility */}
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Search challenges..."
+              placeholder="Search by title or ID..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="bg-secondary/50 border border-border rounded-xl pl-8 pr-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary w-48"
+              className="bg-zinc-800/80 text-zinc-100 placeholder:text-zinc-400 border border-zinc-700/80 rounded-xl pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-primary w-52"
             />
           </div>
 
@@ -167,7 +250,7 @@ export default function CodingPage() {
       {loadingQuestions && questions.length === 0 ? (
         <div className="text-center py-12 text-sm text-muted-foreground">Loading challenges...</div>
       ) : filteredQuestions.length === 0 ? (
-        <div className="text-center py-12 text-sm text-muted-foreground">No challenges match your filters.</div>
+        <div className="text-center py-12 text-sm text-muted-foreground">No challenges match your search.</div>
       ) : (
         <div className="space-y-2.5">
           {currentItems.map((question) => {
@@ -175,7 +258,7 @@ export default function CodingPage() {
               typeof question.topic_tags === 'string'
                 ? JSON.parse(question.topic_tags)
                 : question.topic_tags || [];
-            const isSolved = Boolean(question.done);
+            const isSolved = userSolvedSet.has(String(question.id));
 
             return (
               <div
@@ -198,7 +281,7 @@ export default function CodingPage() {
                     title={isSolved ? 'Mark as unsolved' : 'Mark as solved'}
                   >
                     {isSolved ? (
-                      <CheckCircle2 className="w-4 h-4 fill-emerald-500/10" />
+                      <CheckCircle2 className="w-4 h-4 fill-emerald-500/10 text-emerald-400" />
                     ) : (
                       <Circle className="w-4 h-4" />
                     )}
@@ -250,7 +333,7 @@ export default function CodingPage() {
 
                   <Link href={`/coding/${question.title_slug}`}>
                     <button className="px-3 py-1.5 bg-secondary hover:bg-secondary/80 text-foreground border border-border rounded-lg text-xs font-medium transition-colors flex items-center gap-1">
-                      Solve <ArrowRight className="w-3 h-3" />
+                      Playground <ArrowRight className="w-3 h-3" />
                     </button>
                   </Link>
                 </div>

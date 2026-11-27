@@ -226,10 +226,10 @@ export default function DashboardChart({
                 </div>
               </div>
               <div className="grid grid-flow-col items-end gap-2">
-                {data.slice(-4).map((point) => {
+                {data.slice(-4).map((point, index) => {
                   const height = Math.max(18, point.score * 0.8);
                   return (
-                    <div key={`${point.name}-mini`} className="flex flex-col items-center gap-2">
+                    <div key={`${point.name}-${index}-mini`} className="flex flex-col items-center gap-2">
                       <div
                         className="w-4 rounded-full bg-gradient-to-t from-primary/80 to-primary/25"
                         style={{ height: `${height}px` }}

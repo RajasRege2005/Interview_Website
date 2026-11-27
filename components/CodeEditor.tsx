@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useRef, useState } from 'react';
 import { Copy, Check, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 
 interface CodeEditorProps {
@@ -10,6 +10,17 @@ interface CodeEditorProps {
   onReset?: () => void;
   readOnly?: boolean;
 }
+
+const BRACKET_PAIRS: Record<string, string> = {
+  '(': ')',
+  '[': ']',
+  '{': '}',
+  '"': '"',
+  "'": "'",
+  '`': '`'
+};
+
+const CLOSING_BRACKETS = new Set([')', ']', '}', '"', "'", '`']);
 
 export default function CodeEditor({
   value,
@@ -37,23 +48,182 @@ export default function CodeEditor({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (readOnly) return;
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const hasSelection = start !== end;
+
+    // 1. Tab & Shift+Tab indentation
     if (e.key === 'Tab') {
       e.preventDefault();
-      const textarea = textareaRef.current;
-      if (!textarea) return;
 
-      const start = textarea.selectionStart;
-      const end = textarea.selectionEnd;
+      if (hasSelection) {
+        // Multi-line indent/dedent
+        const beforeSelection = value.substring(0, start);
+        const lastNewlineBefore = beforeSelection.lastIndexOf('\n');
+        const lineStartIndex = lastNewlineBefore === -1 ? 0 : lastNewlineBefore + 1;
 
-      const newValue = value.substring(0, start) + '  ' + value.substring(end);
+        const selectedText = value.substring(lineStartIndex, end);
+        const selectedLines = selectedText.split('\n');
+
+        let modifiedLines: string[];
+        let charsChanged = 0;
+
+        if (e.shiftKey) {
+          // Dedent: remove up to 2 leading spaces per line
+          modifiedLines = selectedLines.map((line) => {
+            if (line.startsWith('  ')) {
+              charsChanged -= 2;
+              return line.substring(2);
+            } else if (line.startsWith(' ')) {
+              charsChanged -= 1;
+              return line.substring(1);
+            }
+            return line;
+          });
+        } else {
+          // Indent: add 2 leading spaces per line
+          modifiedLines = selectedLines.map((line) => {
+            charsChanged += 2;
+            return '  ' + line;
+          });
+        }
+
+        const replacement = modifiedLines.join('\n');
+        const newValue = value.substring(0, lineStartIndex) + replacement + value.substring(end);
+        onChange(newValue);
+
+        setTimeout(() => {
+          if (textareaRef.current) {
+            textareaRef.current.selectionStart = lineStartIndex;
+            textareaRef.current.selectionEnd = end + charsChanged;
+          }
+        }, 0);
+      } else {
+        // Single cursor indent: insert 2 spaces
+        const newValue = value.substring(0, start) + '  ' + value.substring(end);
+        onChange(newValue);
+
+        setTimeout(() => {
+          if (textareaRef.current) {
+            textareaRef.current.selectionStart = textareaRef.current.selectionEnd = start + 2;
+          }
+        }, 0);
+      }
+      return;
+    }
+
+    // 2. Auto-Bracket / Quote Pairing & Selection Wrapping
+    if (BRACKET_PAIRS[e.key]) {
+      const openChar = e.key;
+      const closeChar = BRACKET_PAIRS[openChar];
+
+      // Over-typing closing character if same quote and next char matches
+      if (!hasSelection && (openChar === '"' || openChar === "'" || openChar === '`')) {
+        if (value[start] === openChar) {
+          e.preventDefault();
+          textarea.selectionStart = textarea.selectionEnd = start + 1;
+          return;
+        }
+      }
+
+      e.preventDefault();
+      if (hasSelection) {
+        // Wrap selected text: e.g. "foo" -> "(foo)"
+        const selected = value.substring(start, end);
+        const newValue = value.substring(0, start) + openChar + selected + closeChar + value.substring(end);
+        onChange(newValue);
+        setTimeout(() => {
+          if (textareaRef.current) {
+            textareaRef.current.selectionStart = start + 1;
+            textareaRef.current.selectionEnd = end + 1;
+          }
+        }, 0);
+      } else {
+        // Insert pair and place cursor between
+        const newValue = value.substring(0, start) + openChar + closeChar + value.substring(end);
+        onChange(newValue);
+        setTimeout(() => {
+          if (textareaRef.current) {
+            textareaRef.current.selectionStart = textareaRef.current.selectionEnd = start + 1;
+          }
+        }, 0);
+      }
+      return;
+    }
+
+    // 3. Over-typing closing bracket
+    if (CLOSING_BRACKETS.has(e.key) && !hasSelection) {
+      if (value[start] === e.key) {
+        e.preventDefault();
+        textarea.selectionStart = textarea.selectionEnd = start + 1;
+        return;
+      }
+    }
+
+    // 4. Backspace deletion of empty bracket/quote pair
+    if (e.key === 'Backspace' && !hasSelection && start > 0) {
+      const prevChar = value[start - 1];
+      const nextChar = value[start];
+
+      if (BRACKET_PAIRS[prevChar] === nextChar) {
+        e.preventDefault();
+        const newValue = value.substring(0, start - 1) + value.substring(start + 1);
+        onChange(newValue);
+        setTimeout(() => {
+          if (textareaRef.current) {
+            textareaRef.current.selectionStart = textareaRef.current.selectionEnd = start - 1;
+          }
+        }, 0);
+        return;
+      }
+    }
+
+    // 5. Smart Enter key auto-indentation
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const currentLineStart = value.lastIndexOf('\n', start - 1) + 1;
+      const currentLine = value.substring(currentLineStart, start);
+      const indentMatch = currentLine.match(/^[ \t]*/);
+      const currentIndent = indentMatch ? indentMatch[0] : '';
+
+      const prevChar = value[start - 1];
+      const nextChar = value[start];
+
+      // Case A: Between { and } -> Expand to 3 lines
+      if (prevChar === '{' && nextChar === '}') {
+        const innerIndent = currentIndent + '  ';
+        const insertion = '\n' + innerIndent + '\n' + currentIndent;
+        const newValue = value.substring(0, start) + insertion + value.substring(end);
+        onChange(newValue);
+        setTimeout(() => {
+          if (textareaRef.current) {
+            const newCursor = start + 1 + innerIndent.length;
+            textareaRef.current.selectionStart = textareaRef.current.selectionEnd = newCursor;
+          }
+        }, 0);
+        return;
+      }
+
+      // Case B: Line ends with '{', '(', '[', or ':' -> Increase indent
+      const shouldIncreaseIndent = /[{\(\[:]\s*$/.test(currentLine);
+      const extraIndent = shouldIncreaseIndent ? '  ' : '';
+      const newIndent = currentIndent + extraIndent;
+
+      const insertion = '\n' + newIndent;
+      const newValue = value.substring(0, start) + insertion + value.substring(end);
       onChange(newValue);
 
-      // Restore cursor position
       setTimeout(() => {
         if (textareaRef.current) {
-          textareaRef.current.selectionStart = textareaRef.current.selectionEnd = start + 2;
+          const newCursor = start + insertion.length;
+          textareaRef.current.selectionStart = textareaRef.current.selectionEnd = newCursor;
         }
       }, 0);
+      return;
     }
   };
 

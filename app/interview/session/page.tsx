@@ -8,6 +8,7 @@ import { supabase } from '@/lib/supabase'
 import AttentionTracker, { AttentionMetrics } from '@/components/AttentionTracker'
 import TranscriptCapture from '@/components/TranscriptCapture'
 import InterviewAnalysisResults from '@/components/InterviewAnalysisResults'
+import { Play } from 'lucide-react'
 
 if (typeof window !== 'undefined') {
   (window as any)._globalActiveStreams = (window as any)._globalActiveStreams || new Set<MediaStream>();
@@ -28,6 +29,9 @@ function InterviewSessionContent() {
   const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [liveTranscript, setLiveTranscript] = useState<string>('')
   const [attentionMetrics, setAttentionMetrics] = useState<AttentionMetrics | null>(null)
+  const [speechEvaluation, setSpeechEvaluation] = useState<any>(null)
+  const [isEvaluatingSpeech, setIsEvaluatingSpeech] = useState(false)
+  const [isLoadingQuestion, setIsLoadingQuestion] = useState(false)
   
   const videoRef = useRef<HTMLVideoElement>(null)
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
@@ -154,8 +158,27 @@ function InterviewSessionContent() {
     }
   }, [user, loading, router])
 
-  useEffect(() => {
+  const fetchFreshQuestion = async () => {
+    setIsLoadingQuestion(true)
+    try {
+      const res = await fetch(`/api/interview/questions?category=${encodeURIComponent(category)}`)
+      if (res.ok) {
+        const data = await res.json()
+        if (data.currentQuestion) {
+          setCurrentQuestion(data.currentQuestion)
+          setIsLoadingQuestion(false)
+          return
+        }
+      }
+    } catch (e) {
+      console.warn('Dynamic question fetch error, using fallback:', e)
+    }
     setCurrentQuestion(getRandomQuestion(category))
+    setIsLoadingQuestion(false)
+  }
+
+  useEffect(() => {
+    fetchFreshQuestion()
     
     return () => {
       if (timerRef.current) {
@@ -306,22 +329,44 @@ function InterviewSessionContent() {
       hasSavedRef.current = true;
       const saveInterviewData = async () => {
         try {
-          let totalScore = 0;
-          let componentsCount = 0;
-
-          if (attentionMetrics) {
-            totalScore += attentionMetrics.avgAttention * 0.5;
-            componentsCount += 0.5;
+          setIsEvaluatingSpeech(true);
+          let evalResult: any = null;
+          try {
+            const evalRes = await fetch('/api/ai/speech-evaluate', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                question: currentQuestion,
+                transcript: liveTranscript || analysisResult?.transcript || '',
+                category
+              })
+            });
+            if (evalRes.ok) {
+              evalResult = await evalRes.json();
+              setSpeechEvaluation(evalResult);
+            }
+          } catch (err) {
+            console.warn('Speech evaluation error:', err);
+          } finally {
+            setIsEvaluatingSpeech(false);
           }
 
-          if (analysisResult && analysisResult.delivery_score > 0) {
-            totalScore += analysisResult.delivery_score * 0.5;
-            componentsCount += 0.5;
-          }
+          const evaluatedContentScore = evalResult?.contentScore ?? 75;
+          const speechScore = analysisResult ? analysisResult.delivery_score : 70;
+          const confidenceScore = attentionMetrics ? Math.round(attentionMetrics.avgAttention) : 70;
 
-          const finalScore = componentsCount > 0 ? Math.round(totalScore / componentsCount) : 0;
-          const speechScore = analysisResult ? analysisResult.delivery_score : 0;
-          const confidenceScore = attentionMetrics ? Math.round(attentionMetrics.avgAttention) : 0;
+          const finalScore = Math.round(
+            (speechScore * 0.35) +
+            (confidenceScore * 0.35) +
+            (evaluatedContentScore * 0.30)
+          );
+
+          const analysisPayload = {
+            ...analysisResult,
+            speechEvaluation: evalResult
+          };
+
+          const feedbackSummary = evalResult?.feedbackSummary || 'Interview analysis completed successfully.';
 
           const { data: sessionData, error: sessionErr } = await supabase
             .from('interview_sessions')
@@ -330,7 +375,7 @@ function InterviewSessionContent() {
               category,
               question: currentQuestion,
               transcript: liveTranscript,
-              ai_analysis: JSON.stringify(analysisResult)
+              ai_analysis: JSON.stringify(analysisPayload)
             })
             .select('id')
             .single();
@@ -345,9 +390,9 @@ function InterviewSessionContent() {
                 user_id: user.id,
                 overall_score: finalScore,
                 speech_score: speechScore,
-                content_score: 0,
+                content_score: evaluatedContentScore,
                 confidence_score: confidenceScore,
-                feedback: 'Interview analysis completed successfully.'
+                feedback: feedbackSummary
               });
           }
         } catch (error) {
@@ -377,92 +422,187 @@ function InterviewSessionContent() {
   }
 
   return (
-    <div className="min-h-screen bg-background noise-bg pt-20 pb-16">
-      <div className="max-w-7xl mx-auto px-6">
-        <div className="text-center mb-6 mt-8">
-          <h1 className="text-3xl font-bold text-foreground mb-3">{category}</h1>
-          <div className="inline-block px-4 py-2 bg-card/60 backdrop-blur-sm rounded-lg border border-border">
-            <span className="text-foreground text-sm font-semibold">
-              {sessionPhase === 'question' && 'Read the question'}
-              {sessionPhase === 'preparation' && 'Preparation Time'}
-              {sessionPhase === 'recording' && 'Recording in Progress'}
-              {sessionPhase === 'completed' && 'Session Complete'}
+    <div className="min-h-screen bg-background noise-bg pt-16 pb-12">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 mt-4">
+          <div>
+            <span className="text-[11px] font-mono uppercase tracking-wider text-primary font-semibold">
+              Speaking Mock Interview
+            </span>
+            <h1 className="text-2xl font-bold text-foreground">{category}</h1>
+          </div>
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-card/80 backdrop-blur-sm rounded-xl border border-border w-max">
+            <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
+            <span className="text-foreground text-xs font-semibold">
+              {sessionPhase === 'question' && 'Step 1: Read the Prompt'}
+              {sessionPhase === 'preparation' && 'Step 2: Answer Preparation'}
+              {sessionPhase === 'recording' && 'Step 3: Recording Response'}
+              {sessionPhase === 'completed' && 'Step 4: Evaluation Complete'}
             </span>
           </div>
         </div>
 
         {sessionPhase === 'question' && (
-          <>
-            <div className="bg-card border border-border rounded-2xl shadow-xl p-8 mb-8">
-              <h2 className="text-2xl font-bold text-foreground mb-4">Your Question:</h2>
-              <p className="text-xl text-muted-foreground leading-relaxed">{currentQuestion}</p>
+          <div className="max-w-3xl mx-auto space-y-6 pt-4">
+            <div className="bg-card border border-border rounded-3xl shadow-xl p-8 text-center space-y-4">
+              <span className="text-xs font-mono uppercase tracking-widest text-primary font-semibold">
+                Your Interview Challenge
+              </span>
+              <p className="text-xl md:text-2xl font-semibold text-foreground leading-relaxed">
+                &quot;{currentQuestion}&quot;
+              </p>
+              <p className="text-xs text-muted-foreground max-w-lg mx-auto">
+                Once you start preparation, you have 60 seconds to outline your STAR response before the live camera recording begins automatically.
+              </p>
             </div>
-            <div className="text-center">
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+              <button
+                onClick={fetchFreshQuestion}
+                disabled={isLoadingQuestion}
+                className="w-full sm:w-auto px-6 py-3.5 bg-secondary hover:bg-secondary/80 text-foreground font-semibold rounded-xl transition-all border border-border text-sm flex items-center justify-center gap-2"
+              >
+                <span>{isLoadingQuestion ? 'Rolling Question...' : 'Roll Fresh Question 🎲'}</span>
+              </button>
               <button
                 onClick={startPreparation}
-                className="px-8 py-4 bg-primary hover:bg-primary/90 text-primary-foreground font-bold rounded-xl transition-all shadow-[0_0_20px_oklch(0.72_0.19_180/0.3)] hover:shadow-[0_0_30px_oklch(0.72_0.19_180/0.5)] text-lg transform hover:scale-[1.02]"
+                className="w-full sm:w-auto px-8 py-3.5 bg-primary hover:bg-primary/90 text-primary-foreground font-bold rounded-xl transition-all shadow-[0_0_20px_oklch(0.72_0.19_180/0.3)] hover:shadow-[0_0_30px_oklch(0.72_0.19_180/0.5)] text-sm transform hover:scale-[1.02] flex items-center justify-center gap-2"
               >
-                Start Preparation (1 min)
+                <span>Start Preparation (1 min)</span>
               </button>
             </div>
-          </>
+          </div>
         )}
 
         {(sessionPhase === 'preparation' || sessionPhase === 'recording') && (
-          <div className="grid lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2 space-y-6">
-              <div className="bg-card border border-border rounded-2xl shadow-xl p-6">
-                <h2 className="text-xl font-bold text-foreground mb-3">Your Question:</h2>
-                <p className="text-lg text-muted-foreground leading-relaxed">{currentQuestion}</p>
-              </div>
-              
-              <div className="bg-card/60 backdrop-blur-sm border border-border rounded-2xl shadow-xl p-8 text-center">
-                <div className="text-5xl font-bold text-foreground font-mono mb-2">{formatTime(timeLeft)}</div>
-                <p className="text-muted-foreground font-semibold">
-                  {sessionPhase === 'preparation' ? 'Prepare your answer' : 'Recording your response'}
+          <div className="space-y-4">
+            {/* Top Row: Question on Left, Timer on Right (No Scrolling) */}
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+              {/* Left: Question Card */}
+              <div className="md:col-span-8 lg:col-span-9 bg-card border border-border/80 rounded-2xl p-5 shadow-sm flex flex-col justify-center">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-primary font-semibold mb-1">
+                  Interview Question
+                </span>
+                <p className="text-base sm:text-lg font-semibold text-foreground leading-snug">
+                  {currentQuestion}
                 </p>
               </div>
 
-              <div className="bg-secondary rounded-2xl overflow-hidden shadow-2xl border-2 border-border">
-                {(sessionPhase === 'preparation' || sessionPhase === 'recording') && (
+              {/* Right: Timer Card beside Question */}
+              <div className="md:col-span-4 lg:col-span-3 bg-card border border-border/80 rounded-2xl p-4 shadow-sm flex flex-col items-center justify-center text-center">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground font-semibold mb-0.5">
+                  {sessionPhase === 'preparation' ? 'Prep Countdown' : 'Recording Timer'}
+                </span>
+                <div
+                  className={`text-4xl font-mono font-bold tracking-tight ${
+                    timeLeft <= 10 ? 'text-rose-500 animate-pulse' : 'text-primary'
+                  }`}
+                >
+                  {formatTime(timeLeft)}
+                </div>
+                <div className="mt-1 flex items-center gap-1.5 text-xs">
+                  {sessionPhase === 'recording' ? (
+                    <span className="flex items-center gap-1 text-rose-400 font-medium text-[11px]">
+                      <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping inline-block" />
+                      Live Recording Active
+                    </span>
+                  ) : (
+                    <span className="text-[11px] text-amber-400 font-medium">
+                      Formulate Your Answer
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Video Feed & Side Metrics Row (Fits completely above fold) */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              {/* Video Element Card */}
+              <div className="lg:col-span-8 space-y-2">
+                <div className="relative bg-zinc-950 rounded-2xl overflow-hidden border border-border/80 shadow-md aspect-video max-h-[48vh] flex items-center justify-center">
                   <video
                     ref={videoRef}
                     autoPlay
                     playsInline
                     muted
-                    className="w-full aspect-video"
+                    className="w-full h-full object-cover"
                   />
+
+                  {sessionPhase === 'recording' && (
+                    <div className="absolute top-3 left-3 flex items-center gap-2 px-3 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/10 text-white text-xs">
+                      <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+                      <span>AI Attention Tracking Active</span>
+                    </div>
+                  )}
+
+                  {sessionPhase === 'preparation' && (
+                    <div className="absolute inset-0 bg-background/50 backdrop-blur-[2px] flex flex-col items-center justify-center p-6 text-center space-y-3">
+                      <p className="text-foreground text-sm font-semibold max-w-md">
+                        Review the question above. When the timer expires, camera recording starts automatically.
+                      </p>
+                      <button
+                        onClick={startRecording}
+                        className="px-5 py-2.5 bg-primary text-primary-foreground font-semibold rounded-xl text-xs hover:bg-primary/90 transition-all shadow-md flex items-center gap-1.5"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        Skip Prep & Start Recording Now
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {sessionPhase === 'recording' && (
+                  <div className="flex items-center justify-between px-1">
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                      <span>Audio & video stream enabled</span>
+                    </div>
+                    <button
+                      onClick={stopRecording}
+                      className="px-3.5 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 text-xs font-semibold rounded-xl transition-all"
+                    >
+                      Finish Response Early
+                    </button>
+                  </div>
                 )}
               </div>
-            </div>
 
-            <div className="space-y-6">
-              <AttentionTracker 
-                videoRef={videoRef}
-                isActive={sessionPhase === 'recording'}
-                showUI={false}
-                onMetricsUpdate={setAttentionMetrics}
-              />
+              {/* Side Panels: Live Attention & Speech Transcript */}
+              <div className="lg:col-span-4 space-y-3">
+                <AttentionTracker
+                  videoRef={videoRef}
+                  isActive={sessionPhase === 'recording'}
+                  showUI={false}
+                  onMetricsUpdate={setAttentionMetrics}
+                />
 
-              {sessionPhase === 'recording' && (
-                <div className="bg-card/50 backdrop-blur-sm border border-border rounded-xl p-4">
-                  <div className="flex items-center gap-3">
-                    <div className="relative flex h-3 w-3">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-3 w-3 bg-red-500"></span>
+                {sessionPhase === 'recording' && (
+                  <div className="bg-card border border-border/80 rounded-2xl p-3.5 shadow-sm">
+                    <div className="flex items-center gap-2.5 mb-1.5">
+                      <div className="relative flex h-2 w-2">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500"></span>
+                      </div>
+                      <h3 className="text-xs font-bold text-foreground">Computer Vision Attention</h3>
                     </div>
-                    <div>
-                      <h3 className="text-sm font-bold text-foreground">Tracking Active</h3>
-                      <p className="text-xs text-muted-foreground">Recording attention metrics...</p>
-                    </div>
+                    <p className="text-[11px] text-muted-foreground leading-relaxed">
+                      Tracking eye contact, gaze fixation, and speaking presence in real time.
+                    </p>
+                  </div>
+                )}
+
+                <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm">
+                  <h4 className="text-xs font-bold text-foreground mb-2 flex items-center justify-between">
+                    <span>Live Transcript</span>
+                    <span className="text-[10px] text-muted-foreground font-mono">Real-time STT</span>
+                  </h4>
+                  <div className="max-h-[22vh] overflow-y-auto text-xs text-muted-foreground leading-relaxed">
+                    <TranscriptCapture
+                      isActive={sessionPhase === 'recording'}
+                      onTranscriptUpdate={setLiveTranscript}
+                    />
                   </div>
                 </div>
-              )}
-
-              <TranscriptCapture 
-                isActive={sessionPhase === 'recording'}
-                onTranscriptUpdate={setLiveTranscript}
-              />
+              </div>
             </div>
           </div>
         )}
@@ -503,6 +643,62 @@ function InterviewSessionContent() {
                 </div>
               )}
             </div>
+
+            {isEvaluatingSpeech && (
+              <div className="bg-primary/10 border border-primary/30 rounded-2xl p-6 text-center space-y-2">
+                <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary mx-auto" />
+                <p className="text-sm font-semibold text-foreground">Generating Optimum Standout Answer & Evaluating Transcript...</p>
+                <p className="text-xs text-muted-foreground">Comparing your response against the STAR method benchmark</p>
+              </div>
+            )}
+
+            {speechEvaluation && (
+              <div className="bg-card border border-border rounded-2xl shadow-xl p-8 space-y-6">
+                <div className="flex items-center justify-between border-b border-border pb-4">
+                  <div>
+                    <span className="text-xs font-mono uppercase tracking-wider text-primary font-semibold">
+                      LLM Executive Evaluation
+                    </span>
+                    <h3 className="text-xl font-bold text-foreground mt-0.5">Optimum Benchmark Answer & Feedback</h3>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-xs text-muted-foreground block">Content Depth Score</span>
+                    <span className="text-2xl font-bold text-primary">{speechEvaluation.contentScore}%</span>
+                  </div>
+                </div>
+
+                <div className="p-4 bg-secondary/40 border border-border/80 rounded-xl space-y-2">
+                  <h4 className="text-xs font-bold uppercase tracking-wide text-primary">Standout Model Answer (STAR Method):</h4>
+                  <p className="text-xs text-muted-foreground leading-relaxed font-sans italic">
+                    &quot;{speechEvaluation.optimumAnswer}&quot;
+                  </p>
+                </div>
+
+                <div className="grid md:grid-cols-2 gap-4">
+                  {speechEvaluation.strengths && speechEvaluation.strengths.length > 0 && (
+                    <div className="p-4 bg-emerald-500/5 border border-emerald-500/20 rounded-xl space-y-2">
+                      <h4 className="text-xs font-bold uppercase tracking-wide text-emerald-400">Identified Strengths</h4>
+                      <ul className="text-xs text-muted-foreground space-y-1 list-disc list-inside">
+                        {speechEvaluation.strengths.map((s: string, idx: number) => (
+                          <li key={idx}>{s}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {speechEvaluation.areasToImprove && speechEvaluation.areasToImprove.length > 0 && (
+                    <div className="p-4 bg-amber-500/5 border border-amber-500/20 rounded-xl space-y-2">
+                      <h4 className="text-xs font-bold uppercase tracking-wide text-amber-400">Key Areas to Improve</h4>
+                      <ul className="text-xs text-muted-foreground space-y-1 list-disc list-inside">
+                        {speechEvaluation.areasToImprove.map((a: string, idx: number) => (
+                          <li key={idx}>{a}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             <InterviewAnalysisResults
               attentionMetrics={attentionMetrics}

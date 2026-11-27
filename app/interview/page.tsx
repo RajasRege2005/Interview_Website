@@ -15,9 +15,16 @@ import {
   ArrowRight,
   Sparkles,
   CheckCircle2,
-  X
+  X,
+  Shuffle,
+  ShieldCheck
 } from 'lucide-react';
-import { CURATED_CODING_PROBLEMS } from '@/lib/codingTestEngine';
+import {
+  CURATED_CODING_PROBLEMS,
+  getRandomProblem,
+  getDifficultyFromDuration
+} from '@/lib/codingTestEngine';
+import { supabase } from '@/lib/supabase';
 
 export default function InterviewPage() {
   const { user, loading } = useAuth();
@@ -26,13 +33,43 @@ export default function InterviewPage() {
   // Tech interview modal state
   const [showTechModal, setShowTechModal] = useState(false);
   const [selectedDuration, setSelectedDuration] = useState(30);
-  const [selectedSlug, setSelectedSlug] = useState('two-sum');
+  const [solvedSlugs, setSolvedSlugs] = useState<Set<string>>(new Set());
+  const [isLaunching, setIsLaunching] = useState(false);
 
   useEffect(() => {
     if (!loading && !user) {
       router.push('/login');
     }
   }, [user, loading, router]);
+
+  // Fetch user's solved question slugs so we only pick unsolved problems
+  useEffect(() => {
+    if (!user) return;
+    const fetchSolvedProgress = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('user_coding_progress')
+          .select('title_slug, done')
+          .eq('user_id', user.id)
+          .eq('done', true);
+
+        if (!error && data) {
+          const solved = new Set(data.map((d: any) => d.title_slug).filter(Boolean));
+          setSolvedSlugs(solved);
+        }
+      } catch (err) {
+        console.warn('Could not load user solved progress:', err);
+      }
+    };
+    fetchSolvedProgress();
+  }, [user]);
+
+  const handleStartTechInterview = () => {
+    setIsLaunching(true);
+    const targetDifficulty = getDifficultyFromDuration(selectedDuration);
+    const chosenProblem = getRandomProblem(targetDifficulty, solvedSlugs);
+    router.push(`/interview/coding?slug=${chosenProblem.titleSlug}&duration=${selectedDuration}`);
+  };
 
   if (loading) {
     return (
@@ -78,6 +115,8 @@ export default function InterviewPage() {
       href: '/interview/session?category=Situational%20Interviews'
     }
   ];
+
+  const currentDifficulty = getDifficultyFromDuration(selectedDuration);
 
   return (
     <div className="min-h-screen bg-background py-10 pb-20">
@@ -202,7 +241,7 @@ export default function InterviewPage() {
         </div>
       </div>
 
-      {/* Tech Interview Setup Modal */}
+      {/* Tech Interview Setup Modal (Dynamic Unsolved Question Picker) */}
       {showTechModal && (
         <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-card border border-border rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-6 animate-in fade-in zoom-in-95 duration-150">
@@ -212,8 +251,8 @@ export default function InterviewPage() {
                   <Code2 className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-foreground text-base">Technical Interview Mode</h3>
-                  <p className="text-xs text-muted-foreground">Select how you want to be evaluated</p>
+                  <h3 className="font-bold text-foreground text-base">Live Technical Interview</h3>
+                  <p className="text-xs text-muted-foreground">Automated challenge selection based on sprint duration</p>
                 </div>
               </div>
               <button
@@ -224,28 +263,11 @@ export default function InterviewPage() {
               </button>
             </div>
 
-            {/* Mode 1: Live Coding Challenge (Timed Test) */}
+            {/* Mode: Live Coding Challenge (Timed Test) */}
             <div className="space-y-4">
               <div>
                 <label className="text-xs font-semibold text-foreground uppercase tracking-wide block mb-2">
-                  1. Choose Coding Challenge
-                </label>
-                <select
-                  value={selectedSlug}
-                  onChange={(e) => setSelectedSlug(e.target.value)}
-                  className="w-full bg-secondary border border-border rounded-xl p-3 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                >
-                  {CURATED_CODING_PROBLEMS.map((p) => (
-                    <option key={p.id} value={p.titleSlug}>
-                      {p.title} ({p.difficulty} • {p.category})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold text-foreground uppercase tracking-wide block mb-2">
-                  2. Test Duration (Timed Test)
+                  1. Select Sprint Duration
                 </label>
                 <div className="grid grid-cols-3 gap-2">
                   {[15, 30, 45].map((dur) => (
@@ -253,9 +275,9 @@ export default function InterviewPage() {
                       key={dur}
                       type="button"
                       onClick={() => setSelectedDuration(dur)}
-                      className={`py-2 px-3 rounded-xl border text-xs font-medium transition-all ${
+                      className={`py-2.5 px-3 rounded-xl border text-xs font-medium transition-all ${
                         selectedDuration === dur
-                          ? 'bg-primary text-primary-foreground border-primary font-semibold'
+                          ? 'bg-primary text-primary-foreground border-primary font-semibold shadow-sm'
                           : 'bg-secondary text-muted-foreground hover:text-foreground border-border'
                       }`}
                     >
@@ -265,20 +287,53 @@ export default function InterviewPage() {
                 </div>
               </div>
 
+              {/* Dynamic Problem Selector Card (No Hardcoding, Unsolved Priority) */}
+              <div className="bg-secondary/40 border border-border/70 rounded-2xl p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-muted-foreground font-medium">Difficulty Level</span>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                      currentDifficulty === 'Easy'
+                        ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                        : currentDifficulty === 'Medium'
+                        ? 'bg-amber-500/10 text-amber-400 border-amber-500/20'
+                        : 'bg-rose-500/10 text-rose-400 border-rose-500/20'
+                    }`}
+                  >
+                    {currentDifficulty} Sprint
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-muted-foreground font-medium">Problem Assignment</span>
+                  <span className="text-xs font-medium text-foreground flex items-center gap-1.5">
+                    <Shuffle className="w-3 h-3 text-primary" />
+                    Random Unsolved Challenge
+                  </span>
+                </div>
+
+                <div className="pt-2 border-t border-border/40 flex items-center justify-between text-[11px] text-muted-foreground">
+                  <div className="flex items-center gap-1">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Auto-filters problems you already completed</span>
+                  </div>
+                  <span>{solvedSlugs.size} solved so far</span>
+                </div>
+              </div>
+
               <div className="pt-2 space-y-2">
-                <Link
-                  href={`/interview/coding?slug=${selectedSlug}&duration=${selectedDuration}`}
-                  className="block w-full"
+                <button
+                  onClick={handleStartTechInterview}
+                  disabled={isLaunching}
+                  className="w-full py-3 bg-primary text-primary-foreground hover:bg-primary/90 font-semibold rounded-xl text-xs transition-all shadow-sm flex items-center justify-center gap-2"
                 >
-                  <button className="w-full py-3 bg-primary text-primary-foreground hover:bg-primary/90 font-semibold rounded-xl text-xs transition-all shadow-sm flex items-center justify-center gap-2">
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                    Start Timed Live Coding Test
-                  </button>
-                </Link>
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  {isLaunching ? 'Assigning Unsolved Challenge...' : `Start ${selectedDuration}-Min Live Coding Test`}
+                </button>
 
                 <div className="relative flex py-2 items-center">
                   <div className="flex-grow border-t border-border"></div>
-                  <span className="flex-shrink mx-3 text-[11px] text-muted-foreground">or verbal mode</span>
+                  <span className="flex-shrink mx-3 text-[11px] text-muted-foreground">or verbal track</span>
                   <div className="flex-grow border-t border-border"></div>
                 </div>
 
