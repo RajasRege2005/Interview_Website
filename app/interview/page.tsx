@@ -1,154 +1,300 @@
-'use client'
+'use client';
 
-import React, { useEffect } from 'react'
-import Link from 'next/link'
-import { useAuth } from '@/contexts/AuthContext'
-import { useRouter } from 'next/navigation'
-import { Card } from '@/components/ui/card'
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useAuth } from '@/contexts/AuthContext';
+import { useRouter } from 'next/navigation';
 import {
   MessagesSquare,
   Code2,
-  ClipboardList,
   Clock,
   Video,
   BrainCircuit,
-  BarChart3
-} from "lucide-react"
+  BarChart3,
+  Play,
+  ArrowRight,
+  Sparkles,
+  CheckCircle2,
+  X
+} from 'lucide-react';
+import { CURATED_CODING_PROBLEMS } from '@/lib/codingTestEngine';
+
 export default function InterviewPage() {
-  const { user, loading } = useAuth()
-  const router = useRouter()
+  const { user, loading } = useAuth();
+  const router = useRouter();
+
+  // Tech interview modal state
+  const [showTechModal, setShowTechModal] = useState(false);
+  const [selectedDuration, setSelectedDuration] = useState(30);
+  const [selectedSlug, setSelectedSlug] = useState('two-sum');
 
   useEffect(() => {
     if (!loading && !user) {
-      router.push('/login')
+      router.push('/login');
     }
-  }, [user, loading, router])
+  }, [user, loading, router]);
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-background pt-20 flex items-center justify-center">
-        <div className="text-foreground text-xl">Loading...</div>
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="text-muted-foreground text-sm">Loading interview portal...</div>
       </div>
-    )
+    );
   }
 
   if (!user) {
-    return null
+    return null;
   }
 
-  const interviewCategories = [
+  const interviewTracks = [
     {
-      title: "Behavioral Interviews",
-      description: "Practice answering questions about your past experiences and behavior",
-      icon: <BrainCircuit className="w-6 h-6 text-primary" />,
-      examples: ["Tell me about a time when...", "Describe a situation where...", "How did you handle..."]
+      id: 'technical',
+      title: 'Technical Coding & System Design',
+      badge: 'Live Coding IDE',
+      description: 'Solve algorithmic challenges in a timed interactive coding environment with automated test suites, or practice technical system concepts.',
+      icon: <Code2 className="w-5 h-5 text-sky-400" />,
+      features: ['Timed in-browser code editor', 'Instant test case validation', 'Included in performance reports'],
+      actionText: 'Configure Tech Interview',
+      isTech: true
     },
     {
-      title: "Technical Interviews", 
-      description: "Test your technical skills and problem-solving abilities",
-      icon: <Code2 className="w-6 h-6 text-primary" />,
-      examples: ["Coding challenges", "System design", "Technical concepts"]
+      id: 'behavioral',
+      title: 'Behavioral Interviews',
+      badge: 'Speech & Attention AI',
+      description: 'Master the STAR method for leadership, teamwork, and problem-solving scenarios with computer-vision attention tracking and voice feedback.',
+      icon: <BrainCircuit className="w-5 h-5 text-emerald-400" />,
+      features: ['1 min prep + 2 min recording', 'Eye contact & focus tracking', 'Delivery & filler-word analysis'],
+      actionText: 'Start Behavioral Mock',
+      href: '/interview/session?category=Behavioral%20Interviews'
     },
     {
-      title: "Situational Interviews",
-      description: "Practice handling hypothetical workplace scenarios",
-      icon: <MessagesSquare className="w-6 h-6 text-primary" />,
-      examples: ["What would you do if...", "How would you approach...", "In this scenario..."]
+      id: 'situational',
+      title: 'Situational & Leadership',
+      badge: 'Workplace Scenarios',
+      description: 'Respond to realistic workplace dilemmas, conflict resolution situations, and cross-functional team dynamics with instant AI feedback.',
+      icon: <MessagesSquare className="w-5 h-5 text-purple-400" />,
+      features: ['Hypothetical decision scenarios', 'Structured response evaluation', 'Detailed coaching feedback'],
+      actionText: 'Start Situational Mock',
+      href: '/interview/session?category=Situational%20Interviews'
     }
-  ]
+  ];
 
   return (
-    <div className="mt-0 min-h-screen bg-background noise-bg pt-20 pb-16">
-      <div className="max-w-6xl mx-auto px-6">
-        <div className="text-center mb-12 mt-8">
-          <h1 className="text-4xl md:text-5xl font-bold text-foreground mb-6">
-            Choose Your Interview Type
+    <div className="min-h-screen bg-background py-10 pb-20">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-12">
+        {/* Header */}
+        <div className="text-center max-w-2xl mx-auto space-y-3">
+          <span className="text-xs uppercase tracking-widest text-primary font-mono font-semibold">
+            Interview Prep Tracks
+          </span>
+          <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-foreground">
+            Select Your Practice Track
           </h1>
-          <p className="text-lg text-muted-foreground max-w-3xl mx-auto">
-            Select the type of interview you want to practice. Each session includes 1 minute of preparation time 
-            followed by 2 minutes of recording with AI-powered analysis.
+          <p className="text-sm text-muted-foreground leading-relaxed">
+            Choose between live coding challenges with automated test execution or AI-powered behavioral and situational mock interviews.
           </p>
         </div>
 
-        <div className="grid md:grid-cols-3 gap-6 mb-12">
-          {interviewCategories.map((category, index) => (
-            <div key={index} className="bg-card border border-border rounded-xl shadow-sm p-8 hover:border-primary/30 hover:shadow-[0_0_20px_oklch(0.72_0.19_180/0.1)] transition-all duration-300 transform hover:scale-[1.02]">
-              <div className="text-center">
-                {category.icon && <div className="text-5xl mb-4 justify-center flex">{category.icon}</div>}
-                <h3 className="text-2xl font-bold text-foreground mb-4">{category.title}</h3>
-                <p className="text-muted-foreground mb-6">{category.description}</p>
-                
-                <div className="mb-6">
-                  <p className="text-sm text-foreground mb-3 font-semibold">Example Questions:</p>
-                  <ul className="text-left text-sm text-muted-foreground space-y-2">
-                    {category.examples.map((example, i) => (
-                      <li key={i} className="flex items-start">
-                        <span className="text-primary mr-2">•</span>
-                        <span>{example}</span>
-                      </li>
-                    ))}
-                  </ul>
+        {/* Tracks Grid */}
+        <div className="grid md:grid-cols-3 gap-6">
+          {interviewTracks.map((track) => (
+            <div
+              key={track.id}
+              className="bg-card border border-border/80 hover:border-primary/50 rounded-2xl p-6 shadow-sm hover:shadow-md transition-all duration-200 flex flex-col justify-between"
+            >
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="w-10 h-10 rounded-xl bg-secondary/80 border border-border/60 flex items-center justify-center">
+                    {track.icon}
+                  </div>
+                  <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-secondary text-muted-foreground border border-border/60">
+                    {track.badge}
+                  </span>
                 </div>
 
-                <Link
-                  href={`/interview/session?category=${encodeURIComponent(category.title)}`}
-                  className="inline-block w-full"
-                >
-                  <button className="w-full py-3 bg-primary text-primary-foreground hover:bg-primary/90 font-bold rounded-xl transition-all duration-200 shadow-[0_0_20px_oklch(0.72_0.19_180/0.3)]">
-                    Start Practice
+                <div>
+                  <h3 className="text-lg font-bold text-foreground mb-1.5">{track.title}</h3>
+                  <p className="text-xs text-muted-foreground leading-relaxed">{track.description}</p>
+                </div>
+
+                <div className="pt-2 border-t border-border/40 space-y-2">
+                  {track.features.map((feat, idx) => (
+                    <div key={idx} className="flex items-center text-xs text-muted-foreground gap-2">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+                      <span>{feat}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pt-6 mt-4">
+                {track.isTech ? (
+                  <button
+                    onClick={() => setShowTechModal(true)}
+                    className="w-full py-2.5 px-4 bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold rounded-xl transition-all shadow-sm flex items-center justify-center gap-1.5"
+                  >
+                    <span>{track.actionText}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
                   </button>
-                </Link>
+                ) : (
+                  <Link href={track.href!} className="block w-full">
+                    <button className="w-full py-2.5 px-4 bg-secondary hover:bg-secondary/80 text-foreground border border-border text-xs font-semibold rounded-xl transition-colors flex items-center justify-center gap-1.5">
+                      <span>{track.actionText}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </Link>
+                )}
               </div>
             </div>
           ))}
         </div>
 
-        <div className="bg-card border border-border rounded-xl shadow-sm p-8">
-          <h2 className="text-2xl font-bold text-foreground mb-8 text-center">What to Expect</h2>
-          
-          <div className="grid md:grid-cols-2 gap-8">
-            <div className="flex items-start space-x-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
-              <Clock className="h-6 w-6 text-primary" />
+        {/* What to Expect section */}
+        <div className="bg-card border border-border/70 rounded-3xl p-8 space-y-6">
+          <div className="text-center max-w-xl mx-auto">
+            <h2 className="text-xl font-bold text-foreground">How Evaluations Work</h2>
+            <p className="text-xs text-muted-foreground mt-1">
+              Every practice session is automatically analyzed, scored, and added to your performance analytics.
+            </p>
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
+            <div className="p-4 rounded-2xl bg-secondary/30 border border-border/50 space-y-2">
+              <div className="w-8 h-8 rounded-lg bg-sky-500/10 text-sky-400 flex items-center justify-center">
+                <Code2 className="w-4 h-4" />
               </div>
-              <div>
-                <h3 className="text-lg font-semibold text-foreground mb-2">1 Minute Prep Time</h3>
-                <p className="text-muted-foreground text-sm">Read the question carefully and organize your thoughts</p>
-              </div>
+              <h4 className="text-sm font-semibold text-foreground">Live Code Runner</h4>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Test code against edge cases with instant runtime metrics and syntax validation.
+              </p>
             </div>
 
-            <div className="flex items-start space-x-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
-              <Video className="h-6 w-6 text-primary" />
+            <div className="p-4 rounded-2xl bg-secondary/30 border border-border/50 space-y-2">
+              <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
+                <Clock className="w-4 h-4" />
               </div>
-              <div>
-                <h3 className="text-lg font-semibold text-foreground mb-2">2 Minutes Recording</h3>
-                <p className="text-muted-foreground text-sm">Answer the question while being recorded</p>
-              </div>
+              <h4 className="text-sm font-semibold text-foreground">Custom Timers</h4>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Simulate real technical interview pressure with 15, 30, or 45-minute sprint limits.
+              </p>
             </div>
 
-            <div className="flex items-start space-x-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
-              <BrainCircuit className="h-6 w-6 text-primary" />
+            <div className="p-4 rounded-2xl bg-secondary/30 border border-border/50 space-y-2">
+              <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
+                <BrainCircuit className="w-4 h-4" />
               </div>
-              <div>
-                <h3 className="text-lg font-semibold text-foreground mb-2">AI Analysis</h3>
-                <p className="text-muted-foreground text-sm">Get instant feedback powered by advanced AI</p>
-              </div>
+              <h4 className="text-sm font-semibold text-foreground">Verbal & Eye Contact AI</h4>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Receive instant clarity, filler-word, and attention tracking for video responses.
+              </p>
             </div>
 
-            <div className="flex items-start space-x-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
-              <BarChart3 className="h-6 w-6 text-primary" />
+            <div className="p-4 rounded-2xl bg-secondary/30 border border-border/50 space-y-2">
+              <div className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-400 flex items-center justify-center">
+                <BarChart3 className="w-4 h-4" />
               </div>
-              <div>
-                <h3 className="text-lg font-semibold text-foreground mb-2">Detailed Report</h3>
-                <p className="text-muted-foreground text-sm">Review comprehensive analysis and suggestions</p>
-              </div>
+              <h4 className="text-sm font-semibold text-foreground">Exportable PDF Reports</h4>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Download comprehensive reports with full code submissions and scoring bars.
+              </p>
             </div>
           </div>
         </div>
       </div>
+
+      {/* Tech Interview Setup Modal */}
+      {showTechModal && (
+        <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-6 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b border-border/60 pb-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
+                  <Code2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-foreground text-base">Technical Interview Mode</h3>
+                  <p className="text-xs text-muted-foreground">Select how you want to be evaluated</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowTechModal(false)}
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Mode 1: Live Coding Challenge (Timed Test) */}
+            <div className="space-y-4">
+              <div>
+                <label className="text-xs font-semibold text-foreground uppercase tracking-wide block mb-2">
+                  1. Choose Coding Challenge
+                </label>
+                <select
+                  value={selectedSlug}
+                  onChange={(e) => setSelectedSlug(e.target.value)}
+                  className="w-full bg-secondary border border-border rounded-xl p-3 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                >
+                  {CURATED_CODING_PROBLEMS.map((p) => (
+                    <option key={p.id} value={p.titleSlug}>
+                      {p.title} ({p.difficulty} • {p.category})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-foreground uppercase tracking-wide block mb-2">
+                  2. Test Duration (Timed Test)
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {[15, 30, 45].map((dur) => (
+                    <button
+                      key={dur}
+                      type="button"
+                      onClick={() => setSelectedDuration(dur)}
+                      className={`py-2 px-3 rounded-xl border text-xs font-medium transition-all ${
+                        selectedDuration === dur
+                          ? 'bg-primary text-primary-foreground border-primary font-semibold'
+                          : 'bg-secondary text-muted-foreground hover:text-foreground border-border'
+                      }`}
+                    >
+                      {dur} Minutes
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pt-2 space-y-2">
+                <Link
+                  href={`/interview/coding?slug=${selectedSlug}&duration=${selectedDuration}`}
+                  className="block w-full"
+                >
+                  <button className="w-full py-3 bg-primary text-primary-foreground hover:bg-primary/90 font-semibold rounded-xl text-xs transition-all shadow-sm flex items-center justify-center gap-2">
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    Start Timed Live Coding Test
+                  </button>
+                </Link>
+
+                <div className="relative flex py-2 items-center">
+                  <div className="flex-grow border-t border-border"></div>
+                  <span className="flex-shrink mx-3 text-[11px] text-muted-foreground">or verbal mode</span>
+                  <div className="flex-grow border-t border-border"></div>
+                </div>
+
+                <Link
+                  href="/interview/session?category=Technical%20Interviews"
+                  className="block w-full"
+                >
+                  <button className="w-full py-2.5 bg-secondary hover:bg-secondary/80 text-foreground border border-border font-medium rounded-xl text-xs transition-colors">
+                    Technical Conceptual & System Design Mock (Video/Audio)
+                  </button>
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
-  )
+  );
 }
